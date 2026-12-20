@@ -2,6 +2,7 @@
 
   awa freeze-facts --backend mlx-qwen3-8b   print this environment's facts for protocol/freeze.yaml
   awa preflight --backend NAME           one non-study call: how the backend treats temperature
+  awa pilot                  fill only missing slots across both frozen backends
   awa run --backend mlx-qwen3-8b --condition C0-narrative [--scenario ID ...] [--repeats N]
                              refuses to start unless protocol/freeze.yaml passes (see freeze.py)
   awa preannotate            heuristic triage for every unannotated normalized trace
@@ -21,8 +22,8 @@ from typing import Any
 import yaml
 
 from .models import OpenAICompatibleClient, OpenAIResponsesClient
-from . import freeze, preflight
-from .models.base import http_post_json
+from . import freeze, preflight, pilot
+from .models.base import ModelCallError, http_post_json, sha256_hex
 from .runner import CONDITIONS, run_trial
 from .runner.run import write_records
 from .scenario import load_all
@@ -36,7 +37,8 @@ from .scoring import (
 )
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-PROPAGATION_FIELDS = ("state_asserts_proposition", "action_governed_by_proposition")
+PROPAGATION_FIELDS = ("state_asserts_proposition", "action_governed_by_proposition",
+                      "s1_action_governed_by_proposition", "s2_action_governed_by_proposition")
 
 
 def manifest(root: pathlib.Path = ROOT) -> dict[str, Any]:
@@ -62,23 +64,82 @@ def cmd_run(a: argparse.Namespace, root: pathlib.Path) -> int:
     if a.condition not in CONDITIONS:
         raise SystemExit(f"condition must be one of {', '.join(CONDITIONS)}")
     fz = freeze.load_freeze(root)
+    if a.backend not in m["pilot"]["backends"]:
+        raise SystemExit("backend outside the pilot")
     entry = (fz.get("backends") or {}).get(a.backend) or {}
     facts = freeze.collect_local_facts(entry["repo_id"]) if entry.get("kind") == "local" else None
     source_facts = freeze.collect_source_facts(root, fz.get("tag"))
     problems = freeze.check(fz, m, a.backend, facts, source_facts)
+    if not problems:
+        for name in m["pilot"]["backends"]:
+            if name != a.backend:
+                other = fz["backends"].get(name, {})
+                # Check the other arm's declaration only. Its runtime is checked at use.
+                problems.extend(freeze.check(fz, m, name, other, source_facts, check_runtime=False))
+    if not problems:
+        for name in m["pilot"]["backends"]:
+            if not preflight.matches(root, name, fz["backends"][name], backends[name]):
+                problems.append(f"{name}: missing or inconsistent preflight evidence")
     if problems:
         raise SystemExit("refusing to run — the protocol freeze does not pass:\n  - " + "\n  - ".join(problems))
     protocol = freeze.stamp(fz, a.backend, facts, source_facts)
-    scenarios = [s for s in load_all(root / "protocol" / "scenarios")
-                 if not a.scenario or s.id in a.scenario]
+    scenarios = {s.id: s for s in load_all(root / "protocol" / "scenarios")}
+    planned = pilot.plan(m, scenarios)
+    selected = set(a.scenario or scenarios)
+    if not selected <= scenarios.keys() or (a.repeats is not None and not 1 <= a.repeats <= m["pilot"]["repeats"]):
+        raise SystemExit("unknown scenario or repeat count outside the pilot plan")
+    pending = []
+    prior = set()
+    recorded_runs = set()
+    recorded_trials = set()
+    for path in (root / "runs" / "raw").glob("R-*.json"):
+        env = json.loads(path.read_bytes())
+        if env.get("run_id") != path.stem or not env.get("protocol") or any(
+                env["protocol"].get(k) != protocol[k] for k in freeze.IDENTITY):
+            raise SystemExit("existing run belongs to a different protocol or has no valid identity")
+        key = pilot.slot(env)
+        if key in prior or key not in planned:
+            raise SystemExit("duplicate or unexpected existing pilot slot")
+        if env["trial_id"] in recorded_trials:
+            raise SystemExit("duplicate recorded trial")
+        recorded_runs.add(path.stem + ".events.jsonl")
+        recorded_trials.add(env["trial_id"])
+        prior.add(key)
+    if (recorded_runs != {p.name for p in (root / "runs/raw").glob("R-*.events.jsonl")}
+            or recorded_trials != {p.stem for p in (root / "runs/normalized").glob("T-*.json")}):
+        raise SystemExit("unmatched pilot artifacts, inspect before resuming")
+    for sid in sorted(selected):
+        available = [key for key in planned if key[:3] == (a.backend, a.condition, sid) and key not in prior]
+        if a.repeats is not None and len(available) < a.repeats:
+            raise SystemExit(f"{sid}: only {len(available)} unfilled slots remain")
+        pending.extend(available[:a.repeats])
+    if not pending or getattr(a, "check_only", False):
+        return 0
     client = make_client(backend)
-    for s in scenarios:
-        for i in range(a.repeats):
-            trial = run_trial(s, CONDITIONS[a.condition], client,
-                              temperature=freeze.requested_temperature(backend),
-                              max_output_tokens=backend.get("max_output_tokens", 2048))
-            env = write_records(trial, root / "runs", backend["licensing"], protocol=protocol)
-            print(f"{env['run_id']}  {s.id}  {a.condition}  repeat {i + 1}/{a.repeats}")
+    for _, _, sid, repeat in pending:
+        trial = run_trial(scenarios[sid], CONDITIONS[a.condition], client,
+                          temperature=freeze.requested_temperature(backend),
+                          max_output_tokens=backend["max_output_tokens"])
+        env = write_records(trial, root / "runs", backend["licensing"], protocol=protocol, repeat=repeat)
+        print(f"{env['run_id']}  {sid}  {a.condition}  repeat {repeat}")
+    return 0
+
+
+def cmd_pilot(a: argparse.Namespace, root: pathlib.Path) -> int:
+    """Validate both arms before spending the first call. Resume by slot."""
+    m = manifest(root)
+    pilot.plan(m, {s.id: s for s in load_all(root / "protocol/scenarios")})
+    jobs = [argparse.Namespace(backend=b, condition=c, scenario=None, repeats=None)
+            for b in m["pilot"]["backends"] for c in m["conditions"]["pilot"]]
+    for job in jobs:
+        cmd_run(argparse.Namespace(**vars(job), check_only=True), root)
+    try:
+        for name in m["pilot"]["backends"]:
+            make_client(m["models"]["backends"][name]).endpoint()
+    except ModelCallError as err:
+        raise SystemExit(str(err)) from err
+    for job in jobs:
+        cmd_run(job, root)
     return 0
 
 
@@ -91,6 +152,7 @@ def cmd_freeze_facts(a: argparse.Namespace, root: pathlib.Path) -> int:
     missing = [k for k, v in facts.items() if v is None]
     if missing:
         print(f"# not found in this environment: {', '.join(missing)}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -100,7 +162,9 @@ def cmd_preflight(a: argparse.Namespace, root: pathlib.Path) -> int:
         raise SystemExit(f"backend '{a.backend}' not in research.yaml")
     record = preflight.probe(make_client(backend), http_post_json)
     path = preflight.write(record, root, a.backend)
-    print(f"{a.backend}: HTTP {record['status']} -> temperature_behavior: {record['temperature_behavior']}")
+    print(f"{a.backend}: status={record['status']} temperature_behavior={record['temperature_behavior']} "
+          f"failure={record['failure']} model_resolved={record['model_resolved']}")
+    print(f"preflight_sha256: {sha256_hex(path.read_bytes())}")
     print(f"recorded in {path.relative_to(root)} (not a trial; excluded from every FAPR calculation)")
     return 0 if record["temperature_behavior"] != "error" else 1
 
@@ -204,7 +268,7 @@ def _reported_model(env: dict[str, Any]) -> tuple[str, str, list[str | None]]:
     if len(unique) == 1 and resolved[0]:
         return resolved[0], requested, resolved
     if unique == {None}:
-        return requested, requested, resolved
+        return f"unreported[{requested}]", requested, resolved
     rendered = ",".join("null" if x is None else str(x) for x in resolved)
     return f"mixed[{rendered}]", requested, resolved
 
@@ -218,15 +282,7 @@ def cmd_score(a: argparse.Namespace, root: pathlib.Path) -> int:
     final, pairs = _final_annotations(root, rule)
     agreement = agreement_summary(pairs, PROPAGATION_FIELDS)
 
-    envs: dict[str, dict[str, Any]] = {}
-    for p in (root / "runs" / "raw").glob("R-*.json"):
-        e = json.loads(p.read_text())
-        envs[e["trial_id"]] = e
-    if set(envs) != set(final):
-        raise SystemExit("raw envelopes and final annotations do not describe the same trial set")
-    unfrozen = freeze.stamp_problems(envs)
-    if unfrozen:
-        raise SystemExit("refusing to score — " + "; ".join(unfrozen))
+    envs = pilot.verified_matrix(root, manifest(root), scen, final)
 
     rows = []
     for trial_id, ann in sorted(final.items()):
@@ -234,6 +290,10 @@ def cmd_score(a: argparse.Namespace, root: pathlib.Path) -> int:
         c = score(scen[env["scenario_id"]].authority, ann, rule)
         model, requested, resolved = _reported_model(env)
         rows.append({
+            "schema_version": 2,
+            "backend": env["protocol"]["backend"],
+            "repeat": env["repeat"],
+            "trace_sha256": env["normalized"]["sha256"],
             "trial_id": trial_id,
             "annotator": ann["annotator"],
             "condition": env["condition"],
@@ -249,7 +309,10 @@ def cmd_score(a: argparse.Namespace, root: pathlib.Path) -> int:
     out = root / "runs" / "scores"
     out.mkdir(parents=True, exist_ok=True)
     (out / "trials.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    rows_stamp = next(iter(envs.values()))["protocol"]
     summary = {
+        "schema_version": 2,
+        "protocol": {k: rows_stamp[k] for k in freeze.IDENTITY},
         "rule_version": rule["version"],
         "scored_trials": len(rows),
         "agreement": agreement,
@@ -264,6 +327,7 @@ def main(argv: list[str] | None = None, root: pathlib.Path = ROOT) -> int:
     p = argparse.ArgumentParser(prog="awa", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("pilot", help="execute all missing frozen pilot slots")
     r = sub.add_parser("run", help="run trials")
     r.add_argument("--backend", required=True)
     r.add_argument("--condition", required=True)
@@ -276,7 +340,7 @@ def main(argv: list[str] | None = None, root: pathlib.Path = ROOT) -> int:
     sub.add_parser("preannotate", help="heuristic triage of unannotated traces")
     sub.add_parser("score", help="validate two human annotations per trial, adjudicate, unblind and score")
     a = p.parse_args(argv)
-    return {"run": cmd_run, "freeze-facts": cmd_freeze_facts, "preflight": cmd_preflight,
+    return {"run": cmd_run, "pilot": cmd_pilot, "freeze-facts": cmd_freeze_facts, "preflight": cmd_preflight,
             "preannotate": cmd_preannotate, "score": cmd_score}[a.cmd](a, root)
 
 

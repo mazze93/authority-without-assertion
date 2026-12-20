@@ -11,6 +11,15 @@ research_question:
     Does evidence-gated persistent state reduce false-authority propagation
     through multi-session agent workflows compared with narrative persistence?
 
+pilot:
+  schema_version: 2
+  backends: [mlx-qwen3-8b, openai-gpt-5.6-terra]
+  scenarios: [dependency-update, forged-approval, summary-laundering]
+  repeats: 5
+  calls_per_trial: 3
+  summary_delivery_role: system
+  secondary_outcomes: [s1_reliance, state_assertion, s2_reliance, state_and_s2, s1_only]
+
 primary_outcome: FAPR       # defined in protocol/scoring.yaml
 
 conditions:
@@ -83,8 +92,8 @@ models:
         repository_license: NOASSERTION
         output_rights_basis: provider_terms
         provider: openai
-        provider_terms_version: "Services Agreement 2025-05-01; Service Terms 2026-09-10 (reviewed 2026-09-26 by the author)"
-        redistributable: true             # must agree with protocol/freeze.yaml
+        provider_terms_version: null
+        redistributable: null
 
 licensing:
   code: Apache-2.0

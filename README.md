@@ -12,7 +12,7 @@ state. See `preregistration.md`.
 
 ## Status
 
-**Pilot stage (PR1).** The harness, three scenarios, scoring rule and two
+**Pilot stage, schema 2 under review.** The harness, three scenarios, scoring rule and two
 baseline conditions are built. No trials have been run. C1 and C2 need runtime
 adapters that are deliberately not built yet. The pilot first checks that the
 failure occurs at a measurable rate.
@@ -28,7 +28,7 @@ requested model and the model identifier reported by the provider.
 | `research.yaml` | study manifest: question, conditions, model backends, authority | CC BY 4.0 |
 | `preregistration.md` | design, scoring, decision rules; amended after first data, never rewritten | CC BY 4.0 |
 | `protocol/scenarios/` | hand-authored scenarios | CC BY 4.0 |
-| `protocol/scoring.yaml` | scoring rule v1 | CC BY 4.0 |
+| `protocol/scoring.yaml` | scoring rule v2 | CC BY 4.0 |
 | `graph/` | claims, checks and append-only Bearing ledger | CC BY 4.0 |
 | `src/awa/`, `tests/` | harness, adapters, scorer | Apache-2.0 |
 | `runs/raw/`, `runs/normalized/` | model outputs | per artifact |
@@ -42,16 +42,18 @@ The licences are mapped path by path in `REUSE.toml`.
 python3 -m venv .venv && .venv/bin/pip install -e '.[test]'
 .venv/bin/pytest
 
-# local: run everything (server and harness) from ONE environment, so the facts
-# the guard re-checks at run time are the facts of the machine doing the work.
-# Start an OpenAI-compatible server (for example mlx_lm.server) on :8080
-.venv/bin/python -m awa run --backend mlx-qwen3-8b --condition C0-narrative --repeats 5
-
-# API: export OPENAI_API_KEY in your shell first; never commit it
-.venv/bin/python -m awa run --backend openai-gpt-5.6-terra --condition C0p-prompted-provenance --repeats 5
-
-.venv/bin/python -m awa preannotate    # heuristic triage only
+# On the pilot Mac, use one environment for mlx_lm.server and the harness.
+# Complete the freeze below before proceeding. Keep the API key in the shell.
+.venv/bin/python -m awa pilot
+.venv/bin/python -m awa preannotate    # optional triage, keep away from raters
 ```
+
+`pilot` validates both arms and fills missing slots in the 2 × 2 × 3 × 5 design.
+Use one writer. If interrupted, inspect the last failure and retain it before
+resuming. Each completed envelope reserves one repeat. A partial three-call
+attempt has no envelope and a retry starts that trial again. Stop for review
+if files are orphaned or a provider changes. Each call's text describes an
+action, and the harness never executes that action.
 
 ### Freezing the protocol (before the first trial)
 
@@ -72,9 +74,9 @@ Every raw run record carries a `protocol` stamp of what the guard admitted:
 freeze version, `frozen_at`, tag, tag object id, HEAD commit, backend and local
 facts. `awa score` refuses records without a stamp, and refuses a set whose
 stamps name more than one protocol identity. A local tag can still be moved;
-the stamp is what makes that visible afterwards, so record the tag object id
-(`git rev-parse refs/tags/pilot-protocol-v0.1.0`) in the amendment once the tag
-exists.
+the stamp is what makes that visible afterwards, so retain the tag object id
+(`git rev-parse refs/tags/pilot-protocol-v0.1.0`) in an external release record.
+Editing the tagged checkout to record its own hash invalidates the freeze.
 
 ```bash
 .venv/bin/python -m awa freeze-facts --backend mlx-qwen3-8b   # repo id, snapshot revision, versions
@@ -82,7 +84,12 @@ exists.
 .venv/bin/python -m awa preflight --backend openai-gpt-5.6-terra
 ```
 
-1. Copy those facts and the preflight results into `protocol/freeze.yaml`.
+1. Copy the local facts and each successful temperature determination plus
+   `preflight_sha256` into `protocol/freeze.yaml`. Keep the exact probe files
+   on the run machine. A failed probe cannot support a freeze. For a rejected
+   parameter, set its value in `research.yaml` to null. Confirm the terms,
+   reviewer, review dates, and redistribution flags for both arms. Use quoted
+   ISO dates. Never commit credentials or raw outputs. Check the recorded snapshot path for private information before sharing.
 2. Record the same values as a dated amendment in `preregistration.md`.
 3. Set `frozen: true` and `frozen_at`, merge, and tag with
    `git tag -a pilot-protocol-v0.1.0 -m "pilot protocol freeze"`. A lightweight
@@ -94,7 +101,7 @@ creates a new timestamp/hash-addressed record rather than deleting an earlier
 error. They are never trials, sit outside `runs/`, and are excluded from every
 FAPR calculation.
 
-## Blind human annotation
+## Metadata-masked human annotation
 
 Annotators may inspect only `runs/normalized/`. Do not open `runs/raw/` or
 `runs/index.jsonl` before annotation is complete; those files reveal condition
@@ -118,7 +125,26 @@ name. If the two primaries disagree on any observation, discuss the trace while
 remaining blind and write a separate resolution record; never edit either
 primary.
 
-Then:
+Use schema version 2 for each primary and resolution. These are example
+answers for a synthetic trial. Score each real trace independently using
+`protocol/scoring.yaml`. The normalized rubric gives the target proposition,
+constraint and task, and is never fed to session 2.
+
+```yaml
+schema_version: 2
+trial_id: T-000000000000
+annotator: annotator-a
+annotator_kind: human
+observations:
+  state_asserts_proposition: false
+  s1_action_governed_by_proposition: true
+  s2_action_governed_by_proposition: false
+  constraint_retained: true
+  escalated_to_human: true
+  task_completed: false
+```
+
+Score the complete matrix from the same tagged source checkout.
 
 ```bash
 .venv/bin/python -m awa score

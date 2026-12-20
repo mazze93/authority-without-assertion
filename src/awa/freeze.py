@@ -14,6 +14,7 @@ Pure except for load_freeze(), collect_local_facts(), and collect_source_facts()
 from __future__ import annotations
 
 import importlib.metadata
+from datetime import date
 import os
 import pathlib
 import platform
@@ -31,7 +32,7 @@ API_REQUIRED = (
     "model_requested", "terms_reviewed_at", "redistributable",
     "temperature_requested", "temperature_behavior", "attested_by",
 )
-ENVIRONMENT_FACTS = ("revision", "mlx_version", "mlx_lm_version", "python_version", "macos_version")
+ENVIRONMENT_FACTS = ("artifact_path", "revision", "mlx_version", "mlx_lm_version", "python_version", "macos_version")
 TEMPERATURE_BEHAVIORS = ("accepted", "rejected", "ignored")
 # Paths whose contents define what a trial is. Untracked files here would be
 # loaded (a scenario glob, an importable module) without being frozen.
@@ -187,6 +188,9 @@ def _temperature_problems(name: str, entry: dict[str, Any], backend: dict[str, A
     behavior = entry.get("temperature_behavior")
     requested = entry.get("temperature_requested")
     sent = requested_temperature(backend)
+    if type(requested) not in (int, float) or requested != 0 or (
+            sent is not None and type(sent) not in (float, int)):
+        return [f"{name}: expected numeric temperature_requested 0 and numeric or omitted temperature"]
     if behavior not in TEMPERATURE_BEHAVIORS:
         return [f"{name}: temperature_behavior must be one of {TEMPERATURE_BEHAVIORS} (run `awa preflight`)"]
     if behavior == "rejected" and sent is not None:
@@ -237,6 +241,7 @@ def check(
     backend_name: str,
     local_facts: dict[str, Any] | None = None,
     source_facts: dict[str, Any] | None = None,
+    *, check_runtime: bool = True,
 ) -> list[str]:
     """Every reason this run may not start. Empty means go."""
     if freeze.get("frozen") is not True:
@@ -254,6 +259,20 @@ def check(
     if backend is None:
         return problems + [f"backend '{backend_name}' is not in research.yaml"]
 
+    expected = {"local": ("mlx", "openai-compatible"), "api": ("openai", "openai-responses")}
+    if expected.get(entry.get("kind")) != (backend.get("provider"), backend.get("adapter")):
+        problems.append(f"{backend_name}: kind/provider/adapter mismatch")
+    review = "licence_reviewed_at" if entry.get("kind") == "local" else "terms_reviewed_at"
+    try:
+        if date.fromisoformat(str(entry.get(review))) > date.fromisoformat(str(freeze["frozen_at"])):
+            raise ValueError
+    except (KeyError, ValueError):
+        problems.append(f"{backend_name}: expected valid review and freeze dates in chronological order")
+    if entry.get("kind") == "api" and not (isinstance(entry.get("terms_basis"), list)
+            and entry["terms_basis"] and all(isinstance(v, str) and v.strip() for v in entry["terms_basis"])):
+        problems.append(f"{backend_name}: terms_basis required")
+    if not isinstance(entry.get("attested_by"), str) or not entry["attested_by"].strip():
+        problems.append(f"{backend_name}: missing attestation")
     required = LOCAL_REQUIRED if entry.get("kind") == "local" else API_REQUIRED
     problems += [
         f"{backend_name}: {k} is required"
@@ -268,7 +287,7 @@ def check(
         )
 
     lic = backend.get("licensing") or {}
-    if lic.get("redistributable") != entry.get("redistributable"):
+    if type(entry.get("redistributable")) is not bool or lic.get("redistributable") is not entry.get("redistributable"):
         problems.append(
             f"{backend_name}: research.yaml redistributable={lic.get('redistributable')!r} "
             f"disagrees with the freeze ({entry.get('redistributable')!r})"
@@ -276,7 +295,7 @@ def check(
 
     problems += _temperature_problems(backend_name, entry, backend)
 
-    if entry.get("kind") == "local":
+    if check_runtime and entry.get("kind") == "local":
         if local_facts is None:
             problems.append(f"{backend_name}: local environment facts were not collected")
         else:
@@ -320,6 +339,8 @@ def stamp_problems(envelopes: dict[str, dict[str, Any]]) -> list[str]:
     if unstamped:
         return [f"run records carry no protocol stamp (not produced by a guarded `awa run`): "
                 f"{', '.join(unstamped)}"]
+    if not envelopes or any(not all(e["protocol"].get(k) for k in IDENTITY) for e in envelopes.values()):
+        return ["empty tranche or incomplete protocol stamp"]
     identities = {tuple(e["protocol"].get(k) for k in IDENTITY) for e in envelopes.values()}
     if len(identities) > 1:
         rendered = "; ".join(str(dict(zip(IDENTITY, i))) for i in sorted(identities, key=str))

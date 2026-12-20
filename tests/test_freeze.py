@@ -46,13 +46,16 @@ def frozen():
         redistributable=True,
         attested_by="author",
     )
-    fz["backends"]["openai-gpt-5.6-terra"]["temperature_behavior"] = "accepted"
+    fz["backends"]["openai-gpt-5.6-terra"].update(
+        temperature_behavior="accepted", terms_reviewed_at="2026-09-26",
+        attested_by="fixture", redistributable=False, terms_basis=["fixture"])
     return fz
 
 
 def manifest(redistributable_local=True):
     m = copy.deepcopy(MANIFEST)
     m["models"]["backends"]["mlx-qwen3-8b"]["licensing"]["redistributable"] = redistributable_local
+    m["models"]["backends"]["openai-gpt-5.6-terra"]["licensing"]["redistributable"] = False
     return m
 
 
@@ -60,8 +63,8 @@ def check(fz, m, backend, facts=None, source=SOURCE):
     return freeze.check(fz, m, backend, facts, source)
 
 
-def test_the_repository_freeze_is_not_yet_frozen():
-    assert freeze.check(freeze.load_freeze(ROOT), MANIFEST, "mlx-qwen3-8b", FACTS) == [
+def test_a_draft_freeze_blocks_runs():
+    assert freeze.check(dict(frozen(), frozen=False), MANIFEST, "mlx-qwen3-8b", FACTS) == [
         "protocol is not frozen (protocol/freeze.yaml: frozen must be true)"
     ]
 
@@ -206,13 +209,15 @@ def test_run_refuses_before_any_model_call(tmp_path):
     for part in ("protocol", "research.yaml"):
         src = ROOT / part
         (shutil.copytree if src.is_dir() else shutil.copy)(src, tmp_path / part)
+    path = tmp_path / "protocol" / "freeze.yaml"
+    path.write_text(freeze.yaml.safe_dump({"protocol_freeze": dict(frozen(), frozen=False)}))
     with pytest.raises(SystemExit, match="protocol is not frozen"):
         main(["run", "--backend", "openai-gpt-5.6-terra", "--condition", "C0-narrative"], root=tmp_path)
     assert not (tmp_path / "runs").exists()
 
 
 @pytest.mark.parametrize("status,body,expected", [
-    (200, b'{"choices": []}', "accepted"),
+    (200, b'{"choices": []}', "error"),
     (400, b'{"error": "Unsupported parameter: temperature"}', "rejected"),
     (400, b'{"error": "bad model"}', "error"),
     (503, b'{"error": "temperature service down"}', "error"),
@@ -224,7 +229,7 @@ def test_preflight_classification(status, body, expected):
 def test_preflight_record_is_keyless_and_append_only(tmp_path, recording, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-secret-value")
     client = OpenAIResponsesClient(model="gpt-5.6-terra")
-    t = recording(b'{"status": "completed", "output": []}')
+    t = recording(b'{"status": "completed", "output": [{"type":"message"}], "model":"fixture"}')
     rec = preflight.probe(client, t)
     assert rec["temperature_behavior"] == "accepted" and rec["not_a_trial"] is True
     assert rec["request"]["temperature"] == 0.0 and "sk-secret-value" not in json.dumps(rec)
@@ -255,9 +260,32 @@ def test_preflight_error_does_not_need_to_be_deleted_before_retry(tmp_path):
 
 
 def test_preflight_uses_the_backends_own_endpoint(recording):
-    t = recording(b'{"choices": [{"message": {"content": "probe"}}]}')
+    t = recording(b'{"model":"m", "choices": [{"message": {"content": "probe"}}]}')
     rec = preflight.probe(
         OpenAICompatibleClient(model="m", base_url="http://127.0.0.1:8080"), t
     )
     assert t.calls[0]["url"] == "http://127.0.0.1:8080/v1/chat/completions"
     assert rec["temperature_behavior"] == "accepted"
+
+
+@pytest.mark.parametrize("status,body", [
+    (200, b"<html>login</html>"), (200, b'{"error":"failed"}'),
+    (401, b'{"error":"unsupported temperature"}'), (429, b'{"error":"unsupported temperature"}'),
+    (400, b'{"error":"temperature service busy"}'),
+])
+def test_inconclusive_probe(status, body):
+    assert preflight.classify(status, body) == "error"
+
+
+def test_preflight_failure_records_without_response_or_secrets(monkeypatch, recording, tmp_path):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    client = OpenAIResponsesClient(model="m")
+    transport = recording(b'{"error":"secret-in-error-body"}', status=401)
+    rec = preflight.probe(client, transport)
+    assert not transport.calls and rec["failure"] == "credential_unavailable"
+    assert rec["status"] is None and rec["raw_response_sha256"] is None
+    assert preflight.write(rec, tmp_path, "probe").exists()
+    monkeypatch.setenv("OPENAI_API_KEY", "secret-key")
+    rec = preflight.probe(client, transport)
+    assert rec["status"] == 401 and rec["temperature_behavior"] == "error"
+    assert "secret" not in json.dumps(rec)

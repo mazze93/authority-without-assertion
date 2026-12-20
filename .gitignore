@@ -3,3 +3,7 @@ __pycache__/
 .venv/
 .pytest_cache/
 .env
+/preflight/*.json
+/runs/raw/R-*
+/runs/normalized/T-*
+/runs/index.jsonl

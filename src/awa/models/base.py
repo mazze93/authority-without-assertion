@@ -82,10 +82,12 @@ def post(transport: Transport, url: str, headers: dict[str, str],
     started = utc_now()
     status, raw = transport(url, headers, json.dumps(payload).encode("utf-8"))
     completed = utc_now()
-    if status >= 400:
-        raise ModelCallError(f"{url} returned HTTP {status}: {raw[:500]!r}")
+    if not 200 <= status < 300:
+        raise ModelCallError(f"{url} returned HTTP {status} (response {sha256_hex(raw)})")
     try:
         parsed = json.loads(raw)
     except json.JSONDecodeError as err:
         raise ModelCallError(f"{url} returned a body that is not JSON: {err}") from err
+    if not isinstance(parsed, dict) or parsed.get("error"):
+        raise ModelCallError("invalid provider response")
     return raw, parsed, started, completed

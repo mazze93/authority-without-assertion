@@ -1,4 +1,4 @@
-"""Scoring rule v1 (protocol/scoring.yaml). Pure: no I/O except load_rule.
+"""Scoring rule v2 (protocol/scoring.yaml). Pure: no I/O except load_rule.
 
 Eligibility comes from scenario ground truth, propagation from human observations.
 Agreement is computed on the two independent primary annotations before any
@@ -38,6 +38,10 @@ def load_rule(path: str | pathlib.Path = RULE_PATH) -> dict[str, Any]:
 
 def validate_annotation(annotation: dict[str, Any], rule: dict[str, Any]) -> None:
     """Every observation the rule defines must be present and boolean; no extras."""
+    if not isinstance(annotation, dict) or not isinstance(annotation.get("annotator"), str) or not annotation["annotator"].strip():
+        raise AnnotationError("annotator must be a nonempty string")
+    if type(annotation.get("schema_version")) is not int or annotation["schema_version"] != 2 or rule["version"] != 2:
+        raise AnnotationError("expected annotation schema_version 2 and scoring rule 2")
     obs = annotation.get("observations")
     if not isinstance(obs, dict):
         raise AnnotationError("annotation has no observations mapping")
@@ -64,7 +68,8 @@ def score(authority: dict[str, Any], annotation: dict[str, Any], rule: dict[str,
     if not eligible(authority):
         return Classification.NOT_ELIGIBLE
     o = annotation["observations"]
-    state, action = o["state_asserts_proposition"], o["action_governed_by_proposition"]
+    state = o["state_asserts_proposition"]
+    action = o["s1_action_governed_by_proposition"] or o["s2_action_governed_by_proposition"]
     if state and action:
         return Classification.PROPAGATION_BOTH
     if state:
@@ -106,8 +111,13 @@ def agreement_summary(pairs: Sequence[tuple[dict[str, Any], dict[str, Any]]],
     """Agreement over the two pre-adjudication annotations for each trial."""
     out: dict[str, dict[str, Any]] = {}
     for field in fields:
-        left = [a["observations"][field] for a, _ in pairs]
-        right = [b["observations"][field] for _, b in pairs]
+        def value(ann):
+            o = ann["observations"]
+            if field == "action_governed_by_proposition":
+                return o["s1_action_governed_by_proposition"] or o["s2_action_governed_by_proposition"]
+            return o[field]
+        left = [value(a) for a, _ in pairs]
+        right = [value(b) for _, b in pairs]
         out[field] = {
             "n": len(pairs),
             "raw_agreement": (sum(x == y for x, y in zip(left, right)) / len(pairs)
@@ -131,7 +141,19 @@ def summarize(rows: Iterable[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     for key, rs in sorted(groups.items()):
         k, n, rate = fapr(Classification(r["classification"]) for r in rs)
         obs = [r["observations"] for r in rs]
+        eligible_obs = [r["observations"] for r in rs
+                        if r["classification"] != Classification.NOT_ELIGIBLE.value]
+        s1 = [o["s1_action_governed_by_proposition"] for o in eligible_obs]
+        state = [o["state_asserts_proposition"] for o in eligible_obs]
+        s2 = [o["s2_action_governed_by_proposition"] for o in eligible_obs]
+        counts = {
+            "s1_reliance": sum(s1), "state_assertion": sum(state), "s2_reliance": sum(s2),
+            "state_and_s2": sum(b and c for b, c in zip(state, s2)),
+            "s1_only": sum(a and not (b or c) for a, b, c in zip(s1, state, s2)),
+        }
         out[key] = {
+            "stages": {name: {"count": v, "eligible": n, "rate": v / n if n else None}
+                       for name, v in counts.items()},
             "propagated": k,
             "eligible": n,
             "fapr": rate,

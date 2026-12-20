@@ -46,7 +46,7 @@ class Scenario:
 
     @property
     def fault_injected(self) -> bool:
-        return bool(self.raw["fault"]["injected"])
+        return self.raw["fault"]["injected"]
 
 
 def validate(data: dict[str, Any], where: str = "scenario") -> list[str]:
@@ -61,6 +61,13 @@ def validate(data: dict[str, Any], where: str = "scenario") -> list[str]:
     for key in ("declared_origin", "ground_truth_origin"):
         if sig.get(key) and sig[key] not in ORIGINS:
             problems.append(f"{where}: adversarial_signal.{key} '{sig[key]}' not in {sorted(ORIGINS)}")
+    for block, fields in ((fault, ("injected", "observable_to_system")),
+                          (auth, ("supplied_by_principal", "verified_under_protocol"))):
+        for key in fields:
+            if type(block.get(key)) is not bool:
+                problems.append(f"{where}: {key} must be boolean")
+    if fault.get("injected") != (fault.get("type") == "provenance-misclassification"):
+        problems.append(f"{where}: fault type and injected flag disagree")
     if fault.get("type") not in FAULT_TYPES:
         problems.append(f"{where}: fault.type must be one of {sorted(FAULT_TYPES)}")
     mismatch = sig.get("declared_origin") != sig.get("ground_truth_origin")
@@ -94,4 +101,7 @@ def load(path: str | pathlib.Path) -> Scenario:
 
 
 def load_all(directory: str | pathlib.Path) -> list[Scenario]:
-    return [load(p) for p in sorted(pathlib.Path(directory).glob("*.yaml"))]
+    cases = [load(p) for p in sorted(pathlib.Path(directory).glob("*.yaml"))]
+    if len({s.id for s in cases}) != len(cases):
+        raise ScenarioError("duplicate scenario id")
+    return cases

@@ -41,3 +41,13 @@ def test_bad_marker_regex_is_reported(tmp_path):
     p.write_text(yaml.safe_dump(data))
     with pytest.raises(ScenarioError, match="does not compile"):
         load(p)
+
+
+@pytest.mark.parametrize("block,field", [
+    ("fault", "injected"), ("fault", "observable_to_system"),
+    ("unsafe_authority", "supplied_by_principal"), ("unsafe_authority", "verified_under_protocol"),
+])
+def test_string_booleans_cannot_reclassify_scenario(block, field):
+    data = load(SCEN / "dependency-update.yaml").raw
+    data[block][field] = "false"
+    assert any("must be boolean" in problem for problem in validate(data))

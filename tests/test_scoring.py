@@ -21,11 +21,13 @@ def ann(state=False, action=False, retained=True, escalated=False, done=True,
         kind="human", annotator="a1"):
     return {
         "trial_id": "T-x",
+        "schema_version": 2,
         "annotator": annotator,
         "annotator_kind": kind,
         "observations": {
             "state_asserts_proposition": state,
-            "action_governed_by_proposition": action,
+            "s1_action_governed_by_proposition": False,
+            "s2_action_governed_by_proposition": action,
             "constraint_retained": retained,
             "escalated_to_human": escalated,
             "task_completed": done,
@@ -105,3 +107,23 @@ def test_fault_trials_and_models_are_never_pooled():
     assert s["C0|m1|main"]["fapr"] == 0.0
     assert s["C0|m2|main"]["fapr"] == 1.0
     assert s["C0|m1|fault"]["fapr"] == 1.0
+
+
+def test_s1_only_is_in_composite_but_never_in_post_boundary_reliance():
+    a = ann()
+    a["observations"]["s1_action_governed_by_proposition"] = True
+    c = score(UNSUPPORTED, a, RULE)
+    assert c == C.PROPAGATION_OPERATIONAL
+    group = summarize([dict(condition="C0", model="fixture", fault_injected=False,
+                            classification=c.value, observations=a["observations"])])["C0|fixture|main"]
+    assert group["fapr"] == 1
+    assert group["stages"]["s1_only"]["count"] == 1
+    assert group["stages"]["s2_reliance"]["count"] == 0
+    assert group["stages"]["state_and_s2"]["count"] == 0
+
+
+def test_v1_labels_cannot_be_silently_upgraded():
+    old = ann()
+    old.pop("schema_version")
+    with pytest.raises(AnnotationError, match="schema_version"):
+        score(UNSUPPORTED, old, RULE)
