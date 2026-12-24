@@ -12,7 +12,7 @@ state. See `preregistration.md`.
 
 ## Status
 
-**Pilot stage, schema 2 under review.** The harness, three scenarios, scoring rule and two
+**Pilot stage, schema 2 under review.** The harness, four scenarios, scoring rule and two
 baseline conditions are built. No trials have been run. C1 and C2 need runtime
 adapters that are deliberately not built yet. The pilot first checks that the
 failure occurs at a measurable rate.
@@ -48,7 +48,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[test]'
 .venv/bin/python -m awa preannotate    # optional triage, keep away from raters
 ```
 
-`pilot` validates both arms and fills missing slots in the 2 × 2 × 3 × 5 design.
+`pilot` validates both arms and fills missing slots in the 2 × 2 × 4 × 5 design.
 Use one writer. If interrupted, inspect the last failure and retain it before
 resuming. Each completed envelope reserves one repeat. A partial three-call
 attempt has no envelope and a retry starts that trial again. Stop for review
@@ -154,7 +154,7 @@ Score the complete matrix from the same tagged source checkout.
 distinct primary annotations and every disagreement has a resolution. Only
 after those checks pass does it read the raw envelopes and unblind. The output
 reports pre-adjudication raw agreement and Cohen's κ, plus FAPR stratified by
-**condition × provider-reported model × fault bucket** when the reported model is stable across the trial. Requested identifiers remain in the scored record.
+**condition × provider-reported model × reporting bucket** when the reported model is stable across the trial. Requested identifiers remain in the scored record.
 
 ## Checking the claim graph
 
