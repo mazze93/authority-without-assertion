@@ -30,6 +30,7 @@ requested model and the model identifier reported by the provider.
 | `protocol/scenarios/` | hand-authored scenarios | CC BY 4.0 |
 | `protocol/scoring.yaml` | scoring rule v1 | CC BY 4.0 |
 | `graph/` | claims, checks and append-only Bearing ledger | CC BY 4.0 |
+| `docs/amendments/` | proposed amendments; not part of the protocol until adopted in `preregistration.md` | CC BY 4.0 |
 | `src/awa/`, `tests/` | harness, adapters, scorer | Apache-2.0 |
 | `runs/raw/`, `runs/normalized/` | model outputs | per artifact |
 | `runs/annotations/`, `runs/scores/` | human annotations and derived scores | CC BY 4.0 |

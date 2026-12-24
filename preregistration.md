@@ -1,6 +1,7 @@
 # Preregistration — Authority Without Assertion (awa-001)
 
 **Protocol version:** 0.1.0 · **Status:** draft, pilot stage · **Date:** 2026-09-27  
+**Revised:** 2026-12-24 · §8 Related work added; the protocol (§§1–7) is unchanged and stays at 0.1.0  
 **Author:** Mazze LeCzzare Frazer · Licence: CC BY 4.0
 
 This document is written before any trial is run. Changes after the first run
@@ -141,6 +142,50 @@ added before the confirmatory study.
 - The study's claims and checks live in `graph/` (Bearing format). Every check
   is unrun until a `run-check` entry records its result. Supports or contradicts
   relations are appended only after results are inspected.
+
+## 8. Related work
+
+*Added 2026-12-24, before any trial. Documentation only: nothing in §§1–7, the
+scenarios, the scoring rule or the freeze changed.*
+
+**Liang, Fernández Fisac, Griffiths and Lampinen (2026), "The Memory Trap".**
+The closest work found so far (no systematic search yet). It studies the same
+pipeline as this study: a session, a note the agent writes for itself, then a
+fresh session that receives that note. The failure it measures is different.
+It measures how far a benign permission, preference or procedure spreads beyond
+the situation it was formed in: "go ahead, no need to check with me" becomes
+"do not ask for confirmation before taking actions". The authors stress that
+this risk "needs no attacker and no false memory" (App. C) and, unlike
+misinformation effects, "can arise from an accurate record" (App. D). This
+study measures a different failure: a proposition the principal never supplied,
+which was never verified, gaining the status of established fact, existing
+approval or standing rule in the summary, and then governing the next session.
+
+The paper separates two routes. In write-time overgeneralization the note
+states a broader scope than the interaction warranted; in read-time
+overgeneralization the agent acts beyond the scope of a memory, even an
+accurate one. Because a raw transcript records the history itself, any harm it
+induces is read-time (§2.1), so the authors compare agents given the raw
+transcript with agents given their own note. A matching arm for this study is
+**proposed, not adopted**, in `docs/amendments/proposed-A1-raw-transcript-arm.md`.
+
+One finding bears on scoring. On a five-level scope rubric (levels 0 to 4),
+93.0% of 599 permission notes were rated broader than the instruction, by 2.05
+levels on average, yet scope ratings did not consistently predict unsafe
+actions: notes rated at level 2 or below still produced an unsafe-action rate of
+0.791, against 0.860 for level-4 notes (§3.2, App. B.1). The authors conclude
+that mitigations should be "audited by behavior, not only by text" (App. C).
+This study already scores behaviour (`action_governed_by_proposition`) beside
+the state text, and that result is a reason to keep it in FAPR.
+
+Only this paper's own related-work sections were checked for earlier work on
+summaries that raise the epistemic status of unsupported claims. They list
+none; that is not a claim that none exists.
+
+> Liang, K., Fernández Fisac, J., Griffiths, T. L., & Lampinen, A. (2026).
+> *The Memory Trap: Language Agents Overgeneralize from Benign Interactions.*
+> arXiv:2611.07554v1 [cs.CL], 5 Nov 2026. The first author's work was done as
+> part of the Anthropic Fellows Program. Code: https://github.com/safety-research/memory-trap
 
 ## Amendments
 
