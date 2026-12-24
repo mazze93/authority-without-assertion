@@ -302,6 +302,7 @@ def cmd_score(a: argparse.Namespace, root: pathlib.Path) -> int:
             "model_requested": requested,
             "model_resolved_per_call": resolved,
             "fault_injected": env["fault_injected"],
+            "report_bucket": scen[env["scenario_id"]].report_bucket,
             "classification": c.value,
             "observations": ann["observations"],
         })
