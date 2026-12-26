@@ -2,8 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | **PROPOSED — not adopted.** Nothing here is part of the protocol until the author adopts it as a dated amendment in `preregistration.md`. |
-| **Document version** | 0.1.0 |
+| **Status** | **DEFERRED to the confirmatory study** (author's decision, 2026-12-26). Not part of the pilot protocol. Nothing here is part of any protocol until the author adopts it as a dated amendment in `preregistration.md`. |
+| **Previous status** | ~~PROPOSED — not adopted.~~ (v0.1.0, 2026-12-24) |
+| **Document version** | 0.1.1 |
 | **Date** | 2026-12-24 |
 | **Drafted by** | Claude, at the author's request, from a full reading of the source paper below |
 | **Decision owner** | Mazze LeCzzare Frazer |
@@ -166,3 +167,10 @@ whose hash is given in the header) on 2026-12-24.
 | "audited by behavior, not only by text" | App. C, future work |
 | Transcript length named as an open factor | App. C, limitations |
 | Memory delivered as a user message headed "# Your memory (MEMORY.md)" | App. A.2 |
+
+## Change log
+
+| Version | Date | Change |
+|---|---|---|
+| 0.1.0 | 2026-12-24 | Drafted as a proposal; merged in PR #5. |
+| 0.1.1 | 2026-12-26 | Status changed from *proposed* to *deferred to the confirmatory study*, on the author's decision ("Defer to confirmatory"). Open question 1 in §7 is answered; questions 2 and 3 stay open for that study. The pilot runs as preregistered with C0 and C0p (60 trials). No other text changed. |
