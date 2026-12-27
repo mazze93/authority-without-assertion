@@ -48,6 +48,8 @@ class OpenAIResponsesClient:
         body = self.payload(request)
         url, headers = self.endpoint()
         raw, parsed, started, completed = post(self.transport, url, headers, body)
+        if parsed.get("status") != "completed" or not output_text(parsed).strip():
+            raise ModelCallError("incomplete or empty Responses output")
         params = {k: v for k, v in body.items() if k != "input"}
         if request.seed is not None:
             params["seed_requested_but_unsupported"] = request.seed

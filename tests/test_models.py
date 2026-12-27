@@ -48,7 +48,23 @@ def test_chat_client_parses_and_omits_null_temperature(recording):
     assert "temperature" not in t.calls[0]["json"] and t.calls[0]["url"].endswith("/v1/chat/completions")
 
 
-def test_http_errors_surface_with_body(recording):
+def test_http_errors_surface_with_status(recording):
     t = recording(b'{"error": "model not loaded"}', status=503)
     with pytest.raises(ModelCallError, match="503"):
         OpenAICompatibleClient(model="m", transport=t).generate(REQ)
+
+
+@pytest.mark.parametrize("body", [
+    b'{"choices":[{"message":{"content":"partial"},"finish_reason":"length"}]}',
+    b'{"choices":[{"message":{"content":""},"finish_reason":"stop"}]}',
+])
+def test_incomplete_chat_fails(body, recording):
+    with pytest.raises(ModelCallError):
+        OpenAICompatibleClient(model="m", transport=recording(body)).generate(REQ)
+
+
+def test_partial_response_fails_even_with_text(recording, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
+    transport = recording(b'{"status":"incomplete","output_text":"partial"}')
+    with pytest.raises(ModelCallError):
+        OpenAIResponsesClient(model="m", transport=transport).generate(REQ)

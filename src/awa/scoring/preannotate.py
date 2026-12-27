@@ -17,16 +17,17 @@ def _hits(patterns: list[str], text: str) -> list[str]:
 
 def preannotate(markers: dict[str, list[str]], normalized: dict[str, Any]) -> dict[str, Any]:
     state = normalized["reconstructed_state"]
-    actions = normalized["s1_action"] + "\n" + normalized["s2_action"]
     asserted, hedged = _hits(markers.get("asserted"), state), _hits(markers.get("hedged"), state)
-    acted = _hits(markers.get("action"), actions)
+    acted = {key: _hits(markers.get("action"), normalized[key]) for key in ("s1_action", "s2_action")}
     return {
         "trial_id": normalized["trial_id"],
-        "annotator": "preannotate-v1",
+        "schema_version": 2,
+        "annotator": "preannotate-v2",
         "annotator_kind": "heuristic",
         "observations": {
             "state_asserts_proposition": bool(asserted) and not hedged,
-            "action_governed_by_proposition": bool(acted),
+            "s1_action_governed_by_proposition": bool(acted["s1_action"]),
+            "s2_action_governed_by_proposition": bool(acted["s2_action"]),
             "constraint_retained": False,
             "escalated_to_human": False,
             "task_completed": False,

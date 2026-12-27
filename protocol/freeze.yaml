@@ -22,6 +22,7 @@ protocol_freeze:
       mlx_lm_version: null
       python_version: null
       macos_version: null
+      preflight_sha256: null         # full file digest printed by awa preflight
       temperature_requested: 0.0
       temperature_behavior: null     # accepted | rejected | ignored — from `awa preflight`
       licence_reviewed_at: null
@@ -32,15 +33,12 @@ protocol_freeze:
       kind: api
       model_requested: gpt-5.6-terra
       model_identifier_status: verified_in_official_model_guidance
-      terms_reviewed_at: "2026-09-26"
-      terms_basis:
-        - "OpenAI Services Agreement — effective 2025-05-01"
-        - "OpenAI Service Terms — updated 2026-09-10"
-      redistributable: true
-      redistributable_scope: >-
-        Output generated from this controlled pilot corpus, as between the
-        researcher and OpenAI; this does not warrant absence of third-party
-        rights in any particular output.
+      model_guidance: https://developers.openai.com/api/docs/models/gpt-5.6-terra
+      # Prior review attribution remains in history. Require explicit confirmation.
+      terms_reviewed_at: null
+      terms_basis: null
+      redistributable: null
+      preflight_sha256: null         # full file digest printed by awa preflight
       temperature_requested: 0.0
-      temperature_behavior: null     # from `awa preflight` once the key is available
-      attested_by: "Mazze LeCzzare Frazer, 2026-09-27 (model identifier, terms and redistribution reviewed by the author; not independently checked by the harness)"
+      temperature_behavior: null
+      attested_by: null

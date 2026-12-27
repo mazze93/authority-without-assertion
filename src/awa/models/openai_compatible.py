@@ -38,6 +38,8 @@ class OpenAICompatibleClient:
             text = parsed["choices"][0]["message"]["content"] or ""
         except (KeyError, IndexError, TypeError) as err:
             raise ModelCallError(f"no choices[0].message.content in response: {err}") from err
+        if parsed["choices"][0].get("finish_reason") != "stop" or not isinstance(text, str) or not text.strip():
+            raise ModelCallError("incomplete or empty chat response")
         params = {k: v for k, v in body.items() if k != "messages"}
         return ModelResponse(text=text, provider=self.provider, model_requested=self.model,
                              model_resolved=parsed.get("model"), request_parameters=params,

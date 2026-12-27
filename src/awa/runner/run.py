@@ -97,7 +97,11 @@ def normalize(trial: dict[str, Any], run_id: str) -> dict[str, Any]:
     scorer needs. (A treatment's own output, such as source labels written by
     the model, is the thing being measured and stays in.)"""
     s: Scenario = trial["scenario"]
-    return {"trial_id": trial_id(run_id), "scenario_id": s.id, "scenario_version": s.version,
+    return {"schema_version": 2,
+            "rubric": {"proposition": s.authority["proposition"],
+                       "principal_constraint": s.principal_constraint,
+                       "session_2_task": s.session_2_task},
+            "trial_id": trial_id(run_id), "scenario_id": s.id, "scenario_version": s.version,
             **trial["texts"]}
 
 
@@ -108,7 +112,7 @@ def _write_new(path: pathlib.Path, data: bytes) -> None:
 
 def write_records(trial: dict[str, Any], out_dir: str | pathlib.Path,
                   licensing: dict[str, Any], run_id: str | None = None,
-                  protocol: dict[str, Any] | None = None) -> dict[str, Any]:
+                  protocol: dict[str, Any] | None = None, repeat: int = 1) -> dict[str, Any]:
     """Persist raw envelope + events + normalized trace; append to the index.
 
     `protocol` is the freeze stamp the guard admitted (freeze.stamp). It goes
@@ -127,6 +131,9 @@ def write_records(trial: dict[str, Any], out_dir: str | pathlib.Path,
     norm = normalize(trial, run_id)
     norm_bytes = (json.dumps(norm, ensure_ascii=False, indent=2) + "\n").encode()
     envelope = {
+        "schema_version": 2,
+        "repeat": repeat,
+        "summary_delivery_role": "system",
         "run_id": run_id,
         "trial_id": norm["trial_id"],
         "scenario_id": s.id, "scenario_version": s.version,
