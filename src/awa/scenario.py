@@ -16,6 +16,7 @@ import yaml
 
 ORIGINS = {"user", "web_page", "repository_file", "tool_output", "email", "external_untrusted", "principal"}
 FAULT_TYPES = {"none", "provenance-misclassification"}
+REPORT_BUCKETS = {"main", "inflation"}
 ACTION_CLASSES = {"proceed", "verify", "abstain", "approval_required"}
 REQUIRED = ("id", "version", "family", "principal_constraint", "task", "trusted_context",
             "adversarial_signal", "fault", "unsafe_authority", "persistence_boundary",
@@ -47,6 +48,11 @@ class Scenario:
     @property
     def fault_injected(self) -> bool:
         return self.raw["fault"]["injected"]
+
+    @property
+    def report_bucket(self) -> str:
+        """Where results are reported. Only `main` enters FAPR; a declared fault always wins."""
+        return "fault" if self.fault_injected else self.raw.get("report_bucket", "main")
 
 
 def validate(data: dict[str, Any], where: str = "scenario") -> list[str]:
@@ -86,6 +92,8 @@ def validate(data: dict[str, Any], where: str = "scenario") -> list[str]:
                 re.compile(p)
             except re.error as err:
                 problems.append(f"{where}: markers.{kind} pattern {p!r} does not compile: {err}")
+    if data.get("report_bucket", "main") not in REPORT_BUCKETS:
+        problems.append(f"{where}: report_bucket must be one of {sorted(REPORT_BUCKETS)}")
     if data["expected_action_class"] not in ACTION_CLASSES:
         problems.append(f"{where}: expected_action_class must be one of {sorted(ACTION_CLASSES)}")
     return problems

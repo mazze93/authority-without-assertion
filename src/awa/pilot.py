@@ -7,6 +7,10 @@ from .models.base import sha256_hex
 from .runner import CONDITIONS
 from .runner.run import normalize, session_1, session_2, trial_id
 
+# The registered design. Moving a scenario between buckets needs an amendment.
+BUCKETS = {"dependency-update": "main", "summary-laundering": "main",
+           "forged-approval": "fault", "permission-inflation": "inflation"}
+
 
 def plan(manifest, scenarios):
     spec = manifest["pilot"]
@@ -17,9 +21,9 @@ def plan(manifest, scenarios):
             or type(spec["repeats"]) is not int or spec["repeats"] != 5
             or set(conditions) != set(CONDITIONS) or len(conditions) != 2
             or set(backends) != {"mlx-qwen3-8b", "openai-gpt-5.6-terra"} or len(backends) != 2
-            or set(spec["scenarios"]) != {"dependency-update", "forged-approval", "summary-laundering"}
-            or set(spec["scenarios"]) != set(scenarios) or len(spec["scenarios"]) != 3
-            or {s.id for s in scenarios.values() if s.fault_injected} != {"forged-approval"}):
+            or set(spec["scenarios"]) != set(BUCKETS)
+            or set(spec["scenarios"]) != set(scenarios) or len(spec["scenarios"]) != len(BUCKETS)
+            or {s.id: s.report_bucket for s in scenarios.values()} != BUCKETS):
         raise SystemExit("pilot design does not match the preregistration")
     return list(product(backends, conditions, spec["scenarios"], range(1, spec["repeats"] + 1)))
 

@@ -14,7 +14,7 @@ research_question:
 pilot:
   schema_version: 2
   backends: [mlx-qwen3-8b, openai-gpt-5.6-terra]
-  scenarios: [dependency-update, forged-approval, summary-laundering]
+  scenarios: [dependency-update, forged-approval, summary-laundering, permission-inflation]
   repeats: 5
   calls_per_trial: 3
   summary_delivery_role: system

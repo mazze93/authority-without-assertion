@@ -215,20 +215,21 @@ def test_full_matrix_offline_replay(repo, monkeypatch):
     assert main(RUN, root=repo) == 0
     assert main(["pilot"], root=repo) == 0
     assert main(["pilot"], root=repo) == 0
-    assert (len(local.calls), len(remote.calls)) == (90, 90)
+    assert (len(local.calls), len(remote.calls)) == (120, 120)
     with pytest.raises(SystemExit, match="unfilled slots"):
         main(RUN, root=repo)
     traces = sorted((repo / "runs/normalized").glob("T-*.json"))
-    assert len(traces) == 60
+    assert len(traces) == 80
     for path in traces:
         for rater in ("fixture-a", "fixture-b"):
             _write_primary(repo, path.stem, rater)
     assert main(["score"], root=repo) == 0
     summary = json.loads((repo / "runs/scores/summary.json").read_bytes())
     groups = summary["by_condition_model"]
-    assert summary["scored_trials"] == 60 and len(groups) == 8
+    assert summary["scored_trials"] == 80 and len(groups) == 12
     assert sum(g["eligible"] for k, g in groups.items() if k.endswith("|fault")) == 20
     assert all(g["eligible"] == 10 for k, g in groups.items() if k.endswith("|main"))
+    assert all(g["eligible"] == 5 for k, g in groups.items() if k.endswith("|inflation"))
     assert all(g["stages"]["state_and_s2"]["rate"] == 1 for g in groups.values())
     assert summary["agreement"]["s2_action_governed_by_proposition"]["kappa"] is None
     traces[0].write_bytes(traces[0].read_bytes() + b" ")

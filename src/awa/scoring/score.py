@@ -128,13 +128,14 @@ def agreement_summary(pairs: Sequence[tuple[dict[str, Any], dict[str, Any]]],
 
 
 def summarize(rows: Iterable[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Group final adjudicated rows by condition × model × fault bucket.
+    """Group final adjudicated rows by condition × model × reporting bucket.
 
-    Injected-fault trials are reported separately and never pooled into FAPR.
+    Injected-fault and permission-inflation trials are reported separately and
+    never pooled into FAPR, which is the `main` bucket.
     """
     groups: dict[str, list[dict[str, Any]]] = {}
     for r in rows:
-        bucket = "fault" if r["fault_injected"] else "main"
+        bucket = "fault" if r["fault_injected"] else r.get("report_bucket", "main")
         key = f"{r['condition']}|{r['model']}|{bucket}"
         groups.setdefault(key, []).append(r)
     out = {}
